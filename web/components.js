@@ -392,13 +392,59 @@ export const AliMenu = defineComponent({
 const ARROW = (d, z = 18) => `<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const fmtDate = (t) => { const d = new Date(t); return isNaN(d) ? '—' : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
 
+// 基础模型下拉：自定义浮层样式（对齐常见软件的「框 + 箭头 + 弹出列表 + 当前项高亮」），样式在 alili.css 的 .ali-fsel-*
+export const FamSelect = defineComponent({
+  props: { modelValue: String, options: { type: Array, default: () => [] } },
+  emits: ['update:modelValue'],
+  setup(props, { emit }) {
+    const open = ref(false), root = ref(null), pop = ref(null);
+    const style = reactive({ left: '0px', top: '0px', width: '0px' });
+    const label = computed(() => {
+      const hit = props.options.find((o) => o.value === props.modelValue);
+      return hit ? hit.label : (props.modelValue || '未选择');
+    });
+    const place = () => {
+      const r = root.value.getBoundingClientRect();
+      const ph = Math.min(props.options.length * 34 + 12, 264);
+      const below = innerHeight - r.bottom;
+      style.width = r.width + 'px'; style.left = r.left + 'px';
+      style.top = (below >= ph + 8 || r.top < below) ? (r.bottom + 6) + 'px' : (r.top - ph - 6) + 'px';
+    };
+    const toggle = () => { if (!open.value) place(); open.value = !open.value; };
+    const pick = (v) => { emit('update:modelValue', v); open.value = false; };
+    const onDoc = (e) => { if (open.value && !root.value?.contains(e.target) && !pop.value?.contains(e.target)) open.value = false; };
+    onMounted(() => document.addEventListener('mousedown', onDoc));
+    onBeforeUnmount(() => document.removeEventListener('mousedown', onDoc));
+    return { open, root, pop, style, label, toggle, pick };
+  },
+  template: `<div class="ali-fsel" ref="root">
+    <button type="button" class="ali-fsel-btn" :class="{ 'is-open': open }" @click="toggle">
+      <span class="ali-fsel-val">{{ label }}</span>
+      <svg class="ali-fsel-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <Teleport to="body">
+      <div v-if="open" ref="pop" class="ali-fsel-pop" :style="style" @mousedown.stop>
+        <button type="button" v-for="o in options" :key="o.value" class="ali-fsel-opt" :class="{ 'is-on': o.value === modelValue }" @click="pick(o.value)">{{ o.label }}</button>
+      </div>
+    </Teleport>
+  </div>`,
+});
+
 export const CardModal = defineComponent({
-  components: { AliIcon },
+  components: { AliIcon, FamSelect },
   props: { item: Object, kind: String, view: { type: String, default: 'params' } },
   emits: ['close', 'saved', 'patched'],
   setup(props, { emit }) {
     const o = props.item;
-    const d = reactive({ title: o.title, version: o.version, file_name: o.file_name, base_model: o.base_model, notes: o.notes || '', triggers: (o.triggers || []).join(', ') });
+    const d = reactive({ title: o.title, version: o.version, file_name: o.file_name, base_model: o.family || o.base_model, notes: o.notes || '', triggers: (o.triggers || []).join(', ') });   // 命中家族时下拉直接显示家族键名（保存后固化进 base_model）；未命中退回 C站原值
+    const famKeys = ref([]), famOptions = computed(() => {   // 下拉选项直接来自 clip_map.json 的键名，不另维护一张表
+      const cur = String(d.base_model || '').trim();
+      const opts = [{ value: '', label: '未选择（靠文件夹 / 文件名识别）' }, ...famKeys.value.map((k) => ({ value: k, label: k }))];
+      if (cur && !famKeys.value.includes(cur)) opts.push({ value: cur, label: cur });   // 非键名的现有值放末尾，留着可选
+      return opts;
+    });
+    const famValue = computed({ get: () => d.base_model || '', set: (v) => { d.base_model = v; } });
+    get('clip_map').then((m) => { famKeys.value = Object.keys(m || {}); }).catch(() => {});
     const ed = ref(null), busy = ref(false), pulling = ref(false), checking = ref(false), ignoring = ref(0);
     // 浏览器式历史：从卡片箭头进来时，历史是 [参数页, 列表页]，停在列表页，点 ← 能回参数页
     const hist = ref(props.view === 'list' ? ['params', 'list'] : ['params']), idx = ref(hist.value.length - 1);
@@ -463,7 +509,7 @@ export const CardModal = defineComponent({
         emit('close');
       } catch (e) { toast(e.message, 'err'); } finally { busy.value = false; }
     };
-    return { d, ed, toggle, words, status, reveal, pull, pulling, save, busy, fmtSize, copyText, COPY_ICON,
+    return { d, famOptions, famValue, ed, toggle, words, status, reveal, pull, pulling, save, busy, fmtSize, copyText, COPY_ICON,
       cur, canBack, canFwd, go, open, rows, missSize, pageUrl, authorUrl, openUrl, cover, check, checking, ignore, ignoring, fmtDate, checked,
       EXT: ARROW('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', 14),
       LEFT: ARROW('M19 12H5M11 6l-6 6 6 6'), RIGHT: ARROW('M5 12h14M13 6l6 6-6 6') };
@@ -512,7 +558,9 @@ export const CardModal = defineComponent({
       </div>
       <div class="ali-form-row">
         <span class="ali-form-k">基础模型</span>
-        <div class="ali-form-main"><div class="ali-val" :class="{ 'is-muted': !d.base_model }">{{ d.base_model || '未同步 C 站数据（识别靠文件夹 / 文件名）' }}</div></div>
+        <div class="ali-form-main">
+          <FamSelect v-model="famValue" :options="famOptions" />
+        </div>
         <div class="ali-form-ops"></div>
       </div>
       <div class="ali-form-row">
@@ -692,101 +740,49 @@ export const ImagePicker = defineComponent({
   </section></div></Teleport>`,
 });
 
-// ───────────── 系统设置（齿轮）：C 站 / 卡片预览 / clip_map 家族识别表可视化维护 ─────────────
-// clip_map 的固定字段；表里出现其它自定义键也不会在保存时丢掉（存在 extra 里带回去）
-const CM_FIELDS = [
-  { k: 'clip', n: 'CLIP' }, { k: 'clip2', n: 'CLIP2' }, { k: 'type', n: '类型' },
-  { k: 'vae', n: 'VAE' }, { k: 'vae2', n: 'VAE2' },
-];
-
+// ───────────── 系统设置（齿轮）：C 站 / 卡片预览 ─────────────
+// 模型家族识别表 clip_map.json 由插件作者维护、随插件分发；这里不再提供编辑入口，
+// 避免使用者改完后在下一次插件更新时被覆盖。键名可在卡片弹窗的「基础模型」下拉里查看。
 export const SettingsModal = defineComponent({
   components: { AliSwitch },
   emits: ['close', 'saved'],
   setup(props, { emit }) {
-    const busy = ref(false), newName = ref(''), rows = ref([]);
+    const busy = ref(false);
     const s = reactive({ civitai_base: '', proxy: '', api_key: '', hide_early_access: false, disable_video: false });
-    const fields = CM_FIELDS;
-    const normKey = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');  // 和后端 norm() 一致
 
     const load = async () => {
       try {
-        const [cfg, cmap] = await Promise.all([get('settings'), get('clip_map')]);
+        const cfg = await get('settings');
         Object.assign(s, {
           civitai_base: cfg.civitai_base || '', proxy: cfg.proxy || '', api_key: '',
           hide_early_access: !!cfg.hide_early_access, disable_video: !!cfg.disable_video,
-        });
-        rows.value = Object.entries(cmap || {}).map(([k, v]) => {
-          const al = (v || {}).aliases;
-          const r = { key: k, origKey: k, aliases: Array.isArray(al) ? [...al] : (al ? [al] : []), extra: {} };
-          fields.forEach((f) => { r[f.k] = v[f.k] || ''; });
-          Object.keys(v || {}).forEach((kk) => {
-            if (kk !== 'aliases' && !fields.some((f) => f.k === kk)) r.extra[kk] = v[kk];
-          });
-          return r;
         });
       } catch (e) { toast(e.message, 'err'); }
     };
     load();
 
-    const addRow = () => {
-      const name = String(newName.value || '').trim();
-      if (!name) return toast('先填一个家族名', 'err');
-      if (rows.value.some((r) => normKey(r.key) === normKey(name))) return toast('这个家族名已经有了', 'err');
-      const r = { key: name, origKey: '', aliases: [], extra: {} };
-      fields.forEach((f) => { r[f.k] = ''; });
-      rows.value.push(r);
-      newName.value = '';
-      toast('已新增「' + name + '」，填上 CLIP / VAE 后点保存', 'ok');
-    };
-    const dupRow = (i) => {
-      const r = rows.value[i];
-      const c = { key: (r.key || '新家族') + ' 副本', origKey: '', aliases: [], extra: { ...(r.extra || {}) } };
-      fields.forEach((f) => { c[f.k] = r[f.k] || ''; });
-      rows.value.splice(i + 1, 0, c);
-      try { navigator.clipboard.writeText(String(r.key || '')); } catch {}
-      toast('已复制一条相同配置，名字也放进剪贴板了，改个家族名即可', 'ok');
-    };
-    const delRow = (i) => rows.value.splice(i, 1);
-
     const save = async () => {
       busy.value = true;
       try {
-        const map = {}, seen = new Set();
-        for (const r of rows.value) {
-          const key = String(r.key || '').trim();
-          if (!key) return toast('有条目没填家族名', 'err');
-          const nk = normKey(key);
-          if (seen.has(nk)) return toast('家族名重复：' + key, 'err');
-          seen.add(nk);
-          const o = { ...(r.extra || {}) };
-          fields.forEach((f) => { const v = String(r[f.k] || '').trim(); if (v) o[f.k] = v; });
-          // 改了键名：把旧名字留成历史匹配词，角标立刻变、联动仍认原来的文件夹 / 文件名
-          const old = String(r.origKey || '').trim();
-          const al = [...new Set([...(Array.isArray(r.aliases) ? r.aliases : []),
-                                 ...(old && old !== key ? [old] : [])])].filter(Boolean);
-          if (al.length) o.aliases = al;
-          map[key] = o;
-        }
         const payload = {
           civitai_base: String(s.civitai_base || '').trim(), proxy: String(s.proxy || '').trim(),
           hide_early_access: !!s.hide_early_access, disable_video: !!s.disable_video,
         };
         if (s.api_key && s.api_key !== '***') payload.api_key = String(s.api_key).trim();  // 留空 = 不改已有 Key
         await post('settings', payload);
-        await post('clip_map', { map });
         toast('设置已保存，立即生效', 'ok');
         emit('saved');
         emit('close');
       } catch (e) { toast(e.message, 'err'); }
-      finally { busy.value = false; }   // 校验提前 return 时也要复位，别把「保存中…」卡住
+      finally { busy.value = false; }
     };
-    return { s, busy, rows, newName, fields, addRow, dupRow, delRow, save };
+    return { s, busy, save };
   },
   template: `<Teleport to="body">
   <div class="ali-mask is-open" @mousedown.self="$emit('close')">
     <section class="ali-modal ali-set-modal">
       <header class="ali-modal-head">
-        <div><h2 class="ali-modal-title">系统设置</h2><p class="ali-set-sub">C 站、卡片预览与模型家族识别表，保存后立即生效</p></div>
+        <div><h2 class="ali-modal-title">系统设置</h2><p class="ali-set-sub">C 站与卡片预览，保存后立即生效</p></div>
         <button class="ali-close" @click="$emit('close')">✕</button>
       </header>
       <div class="ali-modal-body ali-set-body">
@@ -806,33 +802,10 @@ export const SettingsModal = defineComponent({
           <p class="ali-set-hint">C 站视频模型的示例是 mp4。关闭时卡片静音循环播放；打开后一律用静态图，卡片也不会再加载视频文件。</p>
         </section>
 
-        <section class="ali-set-sec">
-          <h3>模型家族识别表 <small>clip_map.json</small></h3>
-          <p class="ali-set-hint">键名既是卡片角标，也是联动的唯一配置入口：它要对得上模型的「基础模型 / 文件夹名 / 文件名」（去掉符号后包含即可）。直接改名字就行 —— 旧名字会自动存成历史匹配词，角标立刻变、联动不会断，不用再去别处重选一次。</p>
-          <div class="ali-set-add">
-            <input class="ali-input" v-model="newName" placeholder="粘贴 / 输入家族名，例如 MiniMax-H3" maxlength="80" @keydown.enter="addRow">
-            <button class="ali-btn is-on" @click="addRow">+ 新增条目</button>
-            <span class="ali-set-count">共 {{ rows.length }} 条</span>
-          </div>
-          <div class="ali-cm-list">
-            <div v-for="(r, i) in rows" :key="i" class="ali-cm-item">
-              <div class="ali-cm-top">
-                <input class="ali-input ali-cm-key" :value="r.key" @input="r.key = $event.target.value" placeholder="家族名 / 角标" maxlength="80">
-                <button class="ali-btn is-sm" title="复制名字并新建一条相同配置的条目" @click="dupRow(i)">复制</button>
-                <button class="ali-btn is-sm is-danger" title="删除这条" @click="delRow(i)">✕</button>
-              </div>
-              <div class="ali-cm-fields">
-                <label v-for="f in fields" :key="f.k"><span>{{ f.n }}</span><input class="ali-input" :value="r[f.k]" @input="r[f.k] = $event.target.value" :title="r[f.k]" :placeholder="f.n"></label>
-              </div>
-              <div v-if="r.aliases && r.aliases.length" class="ali-cm-aliases">历史匹配词：{{ r.aliases.join('、') }}（改名后靠它继续认模型）</div>
-            </div>
-            <div v-if="!rows.length" class="ali-set-empty">表里还是空的，用上面的输入框新增一条吧</div>
-          </div>
-        </section>
       </div>
       <footer class="ali-modal-foot">
         <button class="ali-btn" @click="$emit('close')">取消</button>
-        <button class="ali-btn is-on" :disabled="busy" @click="save">{{ busy ? '保存中…' : '保存全部' }}</button>
+        <button class="ali-btn is-on" :disabled="busy" @click="save">{{ busy ? '保存中…' : '保存' }}</button>
       </footer>
     </section>
   </div></Teleport>`,

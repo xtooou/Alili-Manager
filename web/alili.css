@@ -258,6 +258,18 @@
 .ali-select:hover, .ali-select:focus { border-color: var(--ali-cur); }
 .ali-select option { background: #1d2130; color: #f4f6fb; }
 
+/* 基础模型下拉（FamSelect）：顶栏显示当前值 + 箭头，弹出列表当前项主题色圆角高亮，限高可滚动 */
+.ali-fsel { position: relative; width: 100%; }
+.ali-fsel-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 12px; cursor: pointer; text-align: left; color: var(--ali-text); background: var(--ali-ink); border: 1px solid var(--ali-line-hi); border-radius: var(--ali-r-pill); transition: border-color var(--ali-fast); }
+.ali-fsel-btn:hover, .ali-fsel-btn.is-open { border-color: var(--ali-cur); }
+.ali-fsel-val { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--ali-fs-sm); font-weight: 600; }
+.ali-fsel-chev { flex: none; width: 14px; height: 14px; color: var(--ali-text-2); transition: transform var(--ali-fast); }
+.ali-fsel-btn.is-open .ali-fsel-chev { transform: rotate(180deg); }
+.ali-fsel-pop { position: fixed; z-index: 1100; max-height: 264px; overflow: auto; padding: 6px; display: grid; gap: 2px; background: var(--ali-glass-hi); border: 1px solid var(--ali-line-hi); border-radius: var(--ali-r-md); box-shadow: var(--ali-shadow); }
+.ali-fsel-opt { display: block; width: 100%; padding: 8px 14px; text-align: left; cursor: pointer; color: var(--ali-text-2); background: transparent; border: 0; border-radius: var(--ali-r-sm); font: var(--ali-fs-sm)/1.5 var(--ali-font); transition: background var(--ali-fast), color var(--ali-fast); }
+.ali-fsel-opt:hover { color: var(--ali-text); background: var(--ali-glass); }
+.ali-fsel-opt.is-on { color: var(--ali-accent); background: color-mix(in srgb, var(--ali-accent) 16%, transparent); font-weight: 700; }
+
 /* 卡片底部两栏：权重 / 精度 + 步数。方案 C：箭头半透明常驻、悬停变亮，绝对定位不占输入宽度 */
 .ali-ctl-row { display: flex; gap: 6px; }
 .ali-ctl { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -502,24 +514,10 @@ button.ali-upd:hover { transform: scale(1.18); }
 .ali-set-sec { display: grid; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--ali-line); }
 .ali-set-sec:last-child { border-bottom: 0; }
 .ali-set-sec h3 { margin: 0; font-size: var(--ali-fs-md); font-weight: 700; }
-.ali-set-sec h3 small { font-weight: 400; color: var(--ali-text-3); font-size: var(--ali-fs-sm); }
 .ali-set-hint { margin: 0; color: var(--ali-text-3); font-size: var(--ali-fs-sm); line-height: 1.7; }
 .ali-set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-.ali-set-grid label, .ali-cm-fields label { display: grid; gap: 5px; min-width: 0; font-size: var(--ali-fs-sm); color: var(--ali-text-2); }
+.ali-set-grid label { display: grid; gap: 5px; min-width: 0; font-size: var(--ali-fs-sm); color: var(--ali-text-2); }
 .ali-set-modal .ali-input, .ali-set-modal .ali-input:focus { width: 100%; min-width: 0; }
-.ali-set-add { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
-.ali-set-add .ali-input { flex: 1; }
-.ali-set-count { flex: none; color: var(--ali-text-3); font-size: var(--ali-fs-sm); white-space: nowrap; }
-.ali-cm-list { display: grid; gap: 8px; max-height: 330px; overflow: auto; padding-right: 4px; }
-.ali-cm-item { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--ali-line); border-radius: var(--ali-radius); background: var(--ali-ink); }
-.ali-cm-top { display: flex; align-items: center; gap: 8px; }
-.ali-cm-key { flex: 1; font-weight: 700; }
-.ali-cm-top .ali-btn { flex: none; padding: 5px 12px; }
-.ali-cm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
-.ali-cm-fields label span { color: var(--ali-text-3); font-size: var(--ali-fs-xs); }
-.ali-set-empty { padding: 22px; text-align: center; color: var(--ali-text-3); font-size: var(--ali-fs-sm); }
-.ali-set-add .ali-btn { flex: none; white-space: nowrap; }
-.ali-cm-aliases { color: var(--ali-text-3); font-size: var(--ali-fs-xs); line-height: 1.5; }
 
 /* ══════════ 打赏卡片：背景/文字/边框全部跟随明暗主题(与 launcher 的 author-popover 同一套做法) ══════════ */
 .ali-author-wrap { position: relative; }
@@ -570,21 +568,15 @@ button.ali-upd:hover { transform: scale(1.18); }
 
 /* 系统设置：整页只留一个滚动条，等宽列 + 统一输入 / 按钮 / 标签尺寸 */
 .ali-set-modal { width: min(880px, 100%); }
-.ali-cm-list { max-height: none; overflow: visible; padding-right: 0; }
 .ali-set-modal .ali-input, .ali-set-modal .ali-input:focus { height: 36px; padding: 0 12px; font-size: 13px; }
 .ali-set-modal .ali-btn { min-height: 36px; padding: 0 14px; white-space: nowrap; }
 .ali-set-modal .ali-btn.is-sm { min-height: 32px; padding: 0 12px; }
-.ali-set-modal .ali-set-grid label > span, .ali-set-modal .ali-cm-fields label > span { font-size: 11.5px; line-height: 1.3; color: var(--ali-text-3); }
+.ali-set-modal .ali-set-grid label > span { font-size: 11.5px; line-height: 1.3; color: var(--ali-text-3); }
 .ali-set-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ali-cm-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.ali-cm-item { gap: 10px; }
-.ali-cm-top .ali-btn { min-height: 32px; }
-.ali-set-add { gap: 8px; }
 .ali-set-sec h3 { display: flex; align-items: center; gap: 8px; }
 .ali-set-sec h3::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background: var(--ali-cur); }
 @media (max-width: 720px) {
   .ali-set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ali-cm-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ali-form-row { grid-template-columns: 76px minmax(0, 1fr); }
   .ali-form-ops { grid-column: 2; justify-content: flex-start; }
 }
