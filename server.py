@@ -237,7 +237,7 @@ def family(meta, rel):
             if nw and any(nw in t for t in texts) and (best is None or len(nw) > best[0]):
                 best = (len(nw), key)
     if best:
-        return best[1], best[1].upper()
+        return best[1], best[1]   # 角标直接用识别表的键名原样，大小写由键名自己控制
     return "", meta.get("base_model") or "其他"
 
 
@@ -433,47 +433,10 @@ async def api_video(req):
     return resp
 
 
+# clip_map.json 由插件作者维护、随插件分发，只提供读取；不再开放写入口，避免使用者改动被更新覆盖
 @routes.get("/alili/api/clip_map")
 async def api_clip_map(_):
     return web.json_response(clip_map())
-
-
-@routes.post("/alili/api/clip_map")
-async def api_clip_map_set(req):
-    """系统设置里维护「模型家族识别表」：整表保存。节点每次都现取，保存完立即生效，不用重启 ComfyUI"""
-    try:
-        m = (await req.json()).get("map")
-    except Exception:
-        return jerr("参数无效")
-    if not isinstance(m, dict):
-        return jerr("参数无效：map 必须是对象")
-    clean = {}
-    for k, v in m.items():
-        key = str(k).strip()
-        if not key or len(key) > 80 or BAD_NAME.search(key):
-            return jerr(f"家族名不合法：{key}")
-        if not isinstance(v, dict):
-            return jerr(f"「{key}」的配置格式不对")
-        obj = {}
-        for kk, vv in v.items():
-            k2 = str(kk).strip()
-            if not k2:
-                continue
-            if isinstance(vv, (list, tuple)):      # aliases：改过名字时留下的历史匹配词
-                arr = [str(x).strip() for x in vv if str(x).strip()]
-                if arr:
-                    obj[k2] = arr
-            else:
-                s2 = str(vv).strip()
-                if s2:
-                    obj[k2] = s2
-        clean[key] = obj
-    clean = dict(sorted(clean.items(), key=lambda e: e[0].lower()))
-    try:
-        save_json(os.path.join(ROOT, "clip_map.json"), clean)
-    except Exception as e:
-        return jerr(f"保存失败：{e}", 500)
-    return web.json_response({"ok": True, "map": clean})
 
 
 # ───────────── 编辑：元数据 / 重命名 / 删除 ─────────────
